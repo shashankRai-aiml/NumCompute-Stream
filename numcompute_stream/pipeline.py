@@ -54,6 +54,7 @@ class Pipeline(base.Pipeline):
         for _, step in self.steps[:-1]:
             X = step.partial_fit(X, y).transform(X)
         self.steps[-1][1].partial_fit(X, y)
+        self.fitted_ = True
         return self
 
     @property
