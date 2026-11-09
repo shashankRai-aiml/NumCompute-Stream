@@ -1,0 +1,10 @@
+part,name,n_or_buffer,loop_s,vectorised_s,speedup,same_result,accuracy,retrains,retrain_total_s,retrain_mean_s,peak_memory_bytes
+a,tree fit (best split),250,0.034814,0.003947,8.8,True,,,,,
+a,tree fit (best split),500,0.064264,0.008148,7.9,True,,,,,
+a,tree fit (best split),1000,0.103630,0.013273,7.8,True,,,,,
+a,running mean/variance,10000,0.016799,0.002228,7.5,True,,,,,
+a,running mean/variance,100000,0.179081,0.020814,8.6,True,,,,,
+b,buffer_size,100,,,,,0.7595,30,0.0582,0.0019,9648
+b,buffer_size,250,,,,,0.8148,12,0.0479,0.0040,20976
+b,buffer_size,500,,,,,0.8236,6,0.0426,0.0071,45264
+b,buffer_size,1000,,,,,0.8474,3,0.0531,0.0177,93840
