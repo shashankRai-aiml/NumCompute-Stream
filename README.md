@@ -1,239 +1,163 @@
-# NumCompute
+# NumCompute-Stream
 
-A modular scientific computing toolkit for Programming AIML Assignment 2.1,
-built with **plain Python and NumPy**. All required modules, the weather-data
-demo, tests and reproducible benchmarks are implemented. The merged code has
-also received an integration audit and focused numerical/API fixes.
+A streaming, decision-tree machine-learning framework built on top of the
+NumCompute group package, using only **Python, NumPy and matplotlib**.
 
-**Verification:** 764 unit/doctest checks pass with warnings treated as errors,
-on Python 3.11.13 with both NumPy 1.24.4 and 2.4.6. The merged demo baseline
-passed a fresh-kernel run; post-fix notebook execution is configured in CI and
-remains to be verified. The report and video are separate submission deliverables.
+Data arrives in chunks. Every component — statistics, preprocessing, metrics,
+pipeline and model — updates incrementally through `.partial_fit()` or
+`.update()`. The model is a decision tree written from scratch that uses
+**buffered retraining**: chunks are collected in a buffer, and once it holds
+`buffer_size` samples the tree is retrained on them and the buffer is cleared.
 
-## Install and verify
+> Assignment 2.2 (individual) — Shashank Rai. This branch extends the group's
+> `numcompute/` package (unchanged, see the `main` branch) with a new
+> `numcompute_stream/` package.
 
-Use Python **3.10 or newer**. NumPy is the only runtime dependency; pytest and
-Jupyter are development tools. From the repository root:
+## Installation
 
 ```sh
+git clone https://github.com/shashankRai-aiml/NumCompute-Stream.git
+cd NumCompute-Stream
+git checkout individual/shashank
 python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -e ".[dev]"
-python -m pytest tests --doctest-modules numcompute -W error
-python -m pip check
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install -e ".[dev]"
+python -m pytest tests_stream      # 88 streaming tests
 ```
 
-On Windows PowerShell, activate with `.venv\Scripts\Activate.ps1`. For library
-use install `python -m pip install .`; for tests without Jupyter use
-`python -m pip install -e ".[test]"`.
-
-Open the demonstration with:
-
-```sh
-jupyter notebook demo/quickstart.ipynb
-```
-
-Or execute it without changing the tracked notebook:
-
-```sh
-python -m ipykernel install --user --name numcompute
-jupyter nbconvert --execute --to notebook --ExecutePreprocessor.kernel_name=numcompute --output quickstart.executed.ipynb --output-dir /tmp demo/quickstart.ipynb
-```
-
-Choose an existing temporary output directory on Windows in place of `/tmp`.
-The notebook resolves data paths from either `demo/` or the repository root.
-It covers CSV/missing data, preprocessing/pipelines, selection/search, ranking,
-statistics, evaluation metrics, finite differences and benchmark comparisons.
-
-## Mixed-data workflow
-
-Load numeric and categorical columns separately. Their original CSV row order
-is retained, so their processed outputs can be concatenated safely:
+## Quick start
 
 ```python
-import numpy as np
-from numcompute.io import load_csv, read_header
-from numcompute.pipeline import Pipeline, ThresholdClassifier
-from numcompute.preprocessing import OneHotEncoder, SimpleImputer, StandardScaler
-from numcompute.metrics import accuracy
+from numcompute_stream.io import iter_chunks, load_csv, read_header
+from numcompute_stream.metrics import StreamingF1
+from numcompute_stream.pipeline import Pipeline
+from numcompute_stream.preprocessing import SimpleImputer, StandardScaler
+from numcompute_stream.stream import StreamTrainer
+from numcompute_stream.tree import DecisionTreeClassifier
 
-path = "data/adelaide_weather_2015.csv"
+path = "data/adelaide_weather_stream.csv"
 header = read_header(path)
-numeric_columns = [header.index(c) for c in ["MaxTemp", "Rainfall", "Humidity3pm"]]
-X = load_csv(path, skip_header=1, usecols=numeric_columns)
-categories = load_csv(path, skip_header=1,
-                      usecols=header.index("WindGustDir"), dtype=str)
-y = (load_csv(path, skip_header=1, usecols=header.index("RainTomorrow"), dtype=str)
-     .ravel() == "Yes").astype(int)
+cols = ["MinTemp", "MaxTemp", "Rainfall", "Humidity3pm", "Pressure3pm", "Temp3pm"]
+X = load_csv(path, skip_header=1, usecols=[header.index(c) for c in cols])
+y = (load_csv(path, skip_header=1, usecols=header.index("RainTomorrow"), dtype=str).ravel()
+     == "Yes").astype(int)
 
-numeric = Pipeline([("impute", SimpleImputer()), ("scale", StandardScaler())])
-categorical = Pipeline([
-    ("impute", SimpleImputer(strategy="most_frequent", missing_values="")),
-    ("encode", OneHotEncoder()),
-])
-features = np.hstack([numeric.fit_transform(X), categorical.fit_transform(categories)])
-assert features.shape[0] == len(y)
-assert np.isfinite(features).all()
-
-example = Pipeline([
+pipe = Pipeline([
     ("impute", SimpleImputer()),
-    ("classify", ThresholdClassifier(feature=2)),
+    ("scale", StandardScaler()),
+    ("tree", DecisionTreeClassifier(max_depth=5, buffer_size=500)),
 ])
-predictions = example.fit(X, y).predict(X)
-print("In-sample API demonstration accuracy:", accuracy(y, predictions))
+trainer = StreamTrainer(pipe, metrics={"f1": StreamingF1()})
+trainer.run(iter_chunks(X, y, chunk_size=50))   # test-then-train on every chunk
+
+print(trainer.log_[-1]["accuracy"])   # cumulative accuracy, about 0.82
 ```
 
-The tiny `ThresholdClassifier` and `MeanRegressor` demonstrate the estimator
-protocol. Their in-sample scores are not evidence of predictive generalization;
-implementing a trained ML model is not an assignment requirement.
+The full walkthrough with plots is in `demo/stream_demo.ipynb`.
 
-```python
-import numpy as np
-from numcompute.sort_search import topk, quickselect, binary_search, multi_key_sort
-from numcompute.rank import rank, percentile
-from numcompute.stats import RunningStats, quantile, histogram
+## Modules
 
-values, indices = topk([3, 5, 5, 1], 2)
-assert indices.tolist() == [1, 2]  # Earlier original indices win ties.
-assert quickselect([3, 1, 4, 1, 5], 2) == 3
-assert binary_search([1, 3, 3, 5], 3) == (1, True)
-assert multi_key_sort([[1, 2], [1, 3]], [0, 1], [False, True]).tolist() == [[1, 3], [1, 2]]
-assert rank([30, 10, 10, 20]).tolist() == [4, 1.5, 1.5, 3]
-assert percentile([10, 20, 30, 40], 25) == 17.5
-assert quantile([1, np.nan, 3], .5) == 2
-assert histogram([0, 1, 2, 3, np.nan], bins=[0, 1, 3])[0].tolist() == [1, 3]
-summary = RunningStats().update([1, 3, np.nan]).merge(RunningStats().update([5, 7]))
-assert (summary.count, summary.mean, summary.variance) == (4, 4, 5)
-```
+| Module | Main API | Streaming method |
+| --- | --- | --- |
+| `io` | `load_csv`, `load_csv_chunks`, `read_header`, `iter_chunks(X, y, chunk_size)` | reads or slices data chunk by chunk |
+| `stats` | `StreamingStats(window, bins, hist_range)`: `mean_`, `var_`, `min_`, `max_`, `quantile(q)`, `histogram(feature)` | `update_stats(X_chunk)` (parallel Welford merge) |
+| `preprocessing` | `StandardScaler`, `MinMaxScaler`, `SimpleImputer`, `OneHotEncoder` | `partial_fit(X_chunk)` |
+| `metrics` | `StreamingAccuracy`, `StreamingPrecision`, `StreamingRecall`, `StreamingF1`, `StreamingConfusionMatrix`, `StreamingAUC` (all accept `window=` for rolling metrics) | `update(y_true, y_pred)`, `result()`, `reset()` |
+| `tree` | `DecisionTreeClassifier(max_depth, min_samples_split, max_features, criterion, buffer_size, splitter)`: `fit`, `predict`, `predict_proba`, `flush` | `partial_fit(X_chunk, y_chunk)` (buffered retraining) |
+| `pipeline` | `Pipeline(steps)` | `partial_fit(X_chunk, y_chunk)` through every step |
+| `stream` | `StreamTrainer(model, metrics)`: `run(stream)`, `fit_chunk`, `score_chunk`, `history(key)`, `log_` | test-then-train with per-chunk logs |
+| `visualise` | `plot_metric_over_time`, `compare_models`, `plot_predictions_vs_ground_truth` (all accept `ax`, `save_path`, `show`) | — |
 
-## Public API overview
+Each streaming class extends its NumCompute version, so `fit`, `transform`
+and `predict` behave exactly as in the group package.
 
-Import functions from their submodules; package functionality uses only NumPy
-and the Python standard library. Public docstrings specify shapes, exceptions,
-NaN/mutation rules and computational costs.
+## Design notes
 
-| Module | Interfaces |
-| --- | --- |
-| `io` | `read_header`, `load_csv`, `load_csv_chunks`: delimiters, selected columns, headers, missing fill/skip and chunked reading |
-| `preprocessing` | `StandardScaler`, `MinMaxScaler`, `SimpleImputer`, `OneHotEncoder`; `fit`, `transform`, `fit_transform`, fitted-state and feature-count checks |
-| `pipeline` | `Pipeline`, `FeatureUnion`, transformer/estimator base classes, `NotFittedError`, example estimators |
-| `sort_search` | `stable_sort`, `multi_key_sort`, `topk`, `quickselect`, `binary_search` |
-| `rank` | `rank` (average/dense/ordinal/min/max), `percentile` (linear/lower/higher/midpoint/nearest) |
-| `stats` | `mean`, `median`, `std`, `var`, `minimum`, `maximum`, `quantile`, `histogram`, mergeable `RunningStats` |
-| `metrics` | `accuracy`, `precision`, `recall`, `f1`, `confusion_matrix`, `mse`, `mae`, `rmse`, `r2`, `roc_curve`, `auc`, `UndefinedMetricWarning` |
-| `optim` | Central/forward `grad` and `jacobian`, optional batched-callable evaluation, Armijo `line_search` |
-| `utils` | Numeric/category/label/callable validation, `softmax`, `sigmoid`, `logsumexp`, `euclidean_distances`, `batch_iterator` |
-| `benchmarking` | `benchmark`, `compare`, `environment_info`, reproducible `SEED` |
+- **Buffered retraining.** `partial_fit` appends the chunk to a buffer; when the
+  buffer holds at least `buffer_size` samples the tree is retrained on the
+  buffer and the buffer is cleared. Until then `predict` uses the last tree, and
+  before the first retrain it raises `NotFittedError`.
+- **Vectorised split search.** All candidate features are sorted at once, class
+  counts left of every cut come from one cumulative sum, and the Gini or entropy
+  of every (cut, feature) pair is computed in one array operation. A pure-Python
+  `splitter="loop"` gives the same tree and is used for benchmarking.
+- **Ties and stability.** Cuts are only placed between different values, so
+  tied values stay together; thresholds are midpoints computed without overflow;
+  ties between equally good splits go to the lowest feature index.
+- **Streaming statistics.** Means and variances are merged per chunk with the
+  parallel form of Welford's algorithm, so they equal the full-data values
+  without storing the data. Quantiles and windowed histograms use a sliding
+  window of recent rows.
+- **Missing values.** Statistics and scalers ignore NaNs; the imputer updates its
+  fill values per chunk; the tree fills NaNs with the training column mean.
+- **Rolling metrics.** Metrics are computed from a running confusion matrix;
+  `window=k` keeps only the last k chunks.
 
-Key contracts and limitations:
+## Tests
 
-- Validation preserves numeric dtypes by default. Algorithms preserve inputs;
-  validation arrays and batching slices may share memory. Computations needing
-  floating point document float64 conversion and its integer precision limits.
-- Stable ties preserve original order; the first listed multi-key sort key is
-  primary. Top-k uses partial selection, accepts `k=0`/`k=n`, returns sorted
-  values/indices and puts NaNs last in either direction. Quickselect partitions
-  a private copy: average O(n), worst O(n²), O(n) copy storage.
-- Binary search requires ascending input with trailing NaNs. It returns the
-  left insertion position/existence, preserves query shapes, and never matches
-  NaN. Unsafe mixed numeric dtypes use exact object comparisons. Classification
-  labels use the same exact-comparison policy before encoding/counting.
-- Ranking omits NaNs and retains NaN positions. Percentiles flatten their input
-  and take percentages 0–100; quantiles take probabilities 0–1 and accept a
-  single integer axis or None. Vector queries prepend a query dimension.
-- Descriptive reductions accept one axis or None and default to ignoring NaNs.
-  `std`/`var` accept nonnegative integer `ddof`; NumPy warnings apply to undefined
-  reductions. Histograms omit NaNs and include the final right edge.
-- RunningStats retains count/mean/centered sum of squares, omits NaNs, rejects
-  infinity, and exposes population variance. Empty batches do nothing; empty
-  state has NaN mean/variance. Unrepresentable centered moments raise an atomic
-  OverflowError. Floating-point batch groupings can differ slightly.
-- Scalers reject infinity and retain NaNs. MinMaxScaler preserves subnormal
-  input ranges and uses halves only for overflow-prone differences. Constant
-  features use a unit data range; all-NaN fitted features remain NaN. Extreme
-  standard deviations may be representable while their squared variance is not.
-- Pipeline supports minimal `fit(X)` and `fit_transform(X)` methods as well as
-  supervised positional/keyword `y`. Signature dispatch never retries an
-  internal TypeError. Pre-fit operations raise NotFittedError, a RuntimeError
-  that retains ValueError/AttributeError compatibility. Custom stages define
-  their own data/mutation contracts.
-- Undefined classification ratios return zero with UndefinedMetricWarning;
-  binary/macro/micro modes are available. ROC collapses tied score thresholds.
-  Regression errors rescale before reducing to avoid unnecessary overflow;
-  genuinely unrepresentable results become infinity.
-- Softmax splits mass equally among positive infinities. NaN or entirely
-  negative-infinity slices return NaNs; logsumexp propagates NaN and returns
-  the appropriate infinity. Distances reject non-finite inputs and use bounded
-  broadcast blocks with a stable hypot norm, avoiding squared-norm cancellation.
-- Gradient/Jacobian calls ordinarily evaluate each perturbed point in a justified
-  loop. `vectorized=True` requires an explicitly batched callable. Perturbation
-  storage is O(n²), so large derivative dimensions need bounded workloads.
+`tests_stream/` holds **88 tests** (the group's tests in `tests/` still pass):
 
-## Reproducible performance
+| File | Tests | Focus |
+| --- | --- | --- |
+| `test_stats.py` | 19 | chunked vs full-data mean/variance, NaN columns, zero variance, 1e9 offset, windows, histograms |
+| `test_preprocessing.py` | 19 | streamed vs batch scalers, NaN and constant chunks, imputer updates, new categories |
+| `test_metrics.py` | 14 | streamed vs batch metrics, new labels, rolling windows, AUC, zero division |
+| `test_tree.py` | 21 | loop = vectorised split, ties, constant features, depth limits, NaN, 1e308 values, buffering and retrain counts |
+| `test_stream.py` | 8 | pipeline `partial_fit`, NaN chunks, StreamTrainer logs, CSV chunks |
+| `test_visualise.py` | 6 | plots, saving, labels, invalid inputs |
+| `test_package.py` | 1 | package import |
 
 ```sh
-python benchmark/run_benchmarks.py --repeats 5 --out benchmark
-python benchmark/run_benchmarks.py --quick --repeats 3 --out /tmp/numcompute-benchmarks
+python -m pytest tests_stream
+python -m pytest tests_stream --doctest-modules numcompute_stream   # plus docstring examples
 ```
 
-The full run measures n=1,000/10,000/100,000 and gradients in 100/500/2,000
-dimensions. It uses seed 42, an output-agreement check, one warmup and one call
-per timing round. Input/list preparation is outside timing. The table uses the
-best of five rounds; the [CSV](benchmark/results.csv) also records mean/std.
-Gradient rows compare ordinary versus batched dispatch of the same NumPy
-objective. Distance rows compare n points with 10 reference points.
-
-Measured on Python 3.11.13, NumPy 2.4.6, macOS/Darwin 27.0.0, arm64, 8 CPUs:
-
-| Operation | Size | Loop (s) | NumCompute (s) | Speedup |
-| --- | ---: | ---: | ---: | ---: |
-| StandardScaler | 100,000 | 0.13700 | 0.01071 | 12.8x |
-| Top-k, k=10 | 100,000 | 0.00376 | 0.00102 | 3.7x |
-| Average rank | 100,000 | 0.02721 | 0.00858 | 3.2x |
-| Running mean/variance | 100,000 | 0.00694 | 0.00016 | 43.4x |
-| Distances to 10 points | 100,000 | 0.37234 | 0.04781 | 7.8x |
-| Central gradient | 2,000 | 0.04742 | 0.04205 | 1.1x |
-
-See the [complete results and environment](benchmark/results.md). Timings vary
-with machine/load; vectorization is not a universal speed guarantee. The stable
-distance implementation trades some speed for accurate nearby large vectors.
-The derivative comparison also exposes batching overhead and quadratic memory.
-
-## Testing and debugging evidence
-
-The full suite covers empty/singleton arrays, ties, extreme k, NaNs/infinities,
-large integers, strided/read-only arrays, constant features and caller-input
-preservation. References include Python sorting/bisect, NumPy reductions,
-hand-counted metrics and analytic derivatives. Integration tests combine CSV
-loading, numeric/category preprocessing, a pipeline, metrics and streaming stats.
-
-[Audit closure](docs/audit_fixes.md) records reproducible failing-before and
-passing-after examples. [Development history](docs/development.md) and the
-[Member B acceptance review](docs/member_b_review.md) preserve checkpoint evidence.
-
-[GitHub verification](.github/workflows/verify.yml) checks Linux Python 3.10 with
-NumPy 1.24.4, Linux Python 3.13 with current NumPy, and Windows Python 3.11.
-A separate job executes the notebook, smoke-checks benchmarks, builds a wheel
-and imports it outside the source checkout. Local verification is recorded in
-the audit closure; configured CI jobs are not claimed as passed until GitHub runs them.
-
-## Demo data and credit
-
-The committed `data/adelaide_weather_2015.csv` contains 360 Adelaide days from
-2015, 11 columns, missing cells, categorical wind/rain columns and a rain-tomorrow
-label. It is a subset of `weatherAUS.csv` (Rain in Australia / R `rattle`).
-Daily observations are credited to the Commonwealth of Australia, Bureau of
-Meteorology: https://www.bom.gov.au/climate/data. The original source file is
-excluded from Git. Rebuild the subset with:
+## Benchmarks
 
 ```sh
-python data/make_adelaide_weather.py path/to/weatherAUS.csv
+python benchmark/run_stream_benchmarks.py
 ```
 
-## Contributions and submission
+Writes `benchmark/stream_results.md` and `.csv`. Results on my machine:
 
-| Member | Implemented contribution |
-| --- | --- |
-| A — Shashank Rai | Scaffold/packaging; CSV loading/chunking; preprocessing; pipeline/feature union and example estimators; associated tests; weather dataset/rebuild script; all eight notebook sections and branch integration |
-| B — Rugved Wankhade | Shared validation; sorting/search/top-k/quickselect; ranking/interpolation; batch/streaming statistics; unit/integration tests, README and checkpoint/debugging records, with Codex assistance. Post-merge audit fixes, API contracts, mixed-data integration tests, CI and refreshed measurements were also completed |
-| C — Rejith Jacob | Numerical utilities; classification/regression/ROC/AUC metrics; gradients/Jacobian/line search; benchmark harness/script and initial measurements; associated tests |
+## (a) Loop vs vectorised
+
+| Operation | n | Loop (s) | Vectorised (s) | Speed-up | Same result |
+| --- | --- | --- | --- | --- | --- |
+| tree fit (best split) | 250 | 0.0348 | 0.0039 | 8.8x | True |
+| tree fit (best split) | 500 | 0.0643 | 0.0081 | 7.9x | True |
+| tree fit (best split) | 1,000 | 0.1036 | 0.0133 | 7.8x | True |
+| running mean/variance | 10,000 | 0.0168 | 0.0022 | 7.5x | True |
+| running mean/variance | 100,000 | 0.1791 | 0.0208 | 8.6x | True |
+
+## (b) buffer_size on the Adelaide stream (3,090 days, chunks of 50, max_depth=5)
+
+| buffer_size | Prequential accuracy | Retrains | Total retrain (s) | Mean retrain (s) | Peak memory (KiB) |
+| --- | --- | --- | --- | --- | --- |
+| 100 | 0.760 | 30 | 0.058 | 0.0019 | 9.4 |
+| 250 | 0.815 | 12 | 0.048 | 0.0040 | 20.5 |
+| 500 | 0.824 | 6 | 0.043 | 0.0071 | 44.2 |
+| 1000 | 0.847 | 3 | 0.053 | 0.0177 | 91.6 |
+
+## Data
+
+`data/adelaide_weather_stream.csv`: 3,090 days of Adelaide weather
+(July 2008 – June 2017) in date order, with missing cells and a yes/no target
+(`RainTomorrow`). Rebuild it from the original file with:
+
+```sh
+python data/make_adelaide_stream.py path/to/weatherAUS.csv
+```
+
+**Source and credit.** Daily weather observations © Commonwealth of Australia,
+Bureau of Meteorology (https://www.bom.gov.au/climate/data), taken from the
+Kaggle "Rain in Australia" (`weatherAUS.csv`) dataset, originally from the R
+`rattle` package. The Bureau allows use of this data provided it is
+acknowledged as the source.
+
+## Acknowledgements
+
+Built on the NumCompute package by Shashank Rai, Rugved Wankhade and
+Rejith Jacob (Assignment 2.1).
+
+AI Declaration: Claude was used to understand the concepts used in the Assignment and also to brainstorm and review parts of the code and documentation;
