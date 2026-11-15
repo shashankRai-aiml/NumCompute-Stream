@@ -22,7 +22,7 @@ git checkout individual/shashank
 python3 -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"
-python -m pytest tests/stream      # 88 streaming tests
+python -m pytest tests/test_stream_*.py   # 88 streaming tests
 ```
 
 ## Quick start
@@ -95,21 +95,24 @@ and `predict` behave exactly as in the group package.
 
 ## Tests
 
-`tests/stream/` holds **88 tests** (the group's tests in `tests/` still pass):
+The 88 streaming tests live in `tests/` next to the group's tests, in files
+named `test_stream_*.py` (the group's tests still pass):
 
 | File | Tests | Focus |
 | --- | --- | --- |
-| `test_stats.py` | 19 | chunked vs full-data mean/variance, NaN columns, zero variance, 1e9 offset, windows, histograms |
-| `test_preprocessing.py` | 19 | streamed vs batch scalers, NaN and constant chunks, imputer updates, new categories |
-| `test_metrics.py` | 14 | streamed vs batch metrics, new labels, rolling windows, AUC, zero division |
-| `test_tree.py` | 21 | loop = vectorised split, ties, constant features, depth limits, NaN, 1e308 values, buffering and retrain counts |
-| `test_stream.py` | 8 | pipeline `partial_fit`, NaN chunks, StreamTrainer logs, CSV chunks |
-| `test_visualise.py` | 6 | plots, saving, labels, invalid inputs |
-| `test_package.py` | 1 | package import |
+| `test_stream_stats.py` | 19 | chunked vs full-data mean/variance, NaN columns, zero variance, 1e9 offset, windows, histograms |
+| `test_stream_preprocessing.py` | 19 | streamed vs batch scalers, NaN and constant chunks, imputer updates, new categories |
+| `test_stream_metrics.py` | 14 | streamed vs batch metrics, new labels, rolling windows, AUC, zero division |
+| `test_stream_tree.py` | 21 | loop = vectorised split, ties, constant features, depth limits, NaN, 1e308 values, buffering and retrain counts |
+| `test_stream_trainer.py` | 8 | pipeline `partial_fit`, NaN chunks, StreamTrainer logs, CSV chunks |
+| `test_stream_visualise.py` | 6 | plots, saving, labels, invalid inputs |
+| `test_stream_package.py` | 1 | package import |
 
 ```sh
-python -m pytest tests/stream
-python -m pytest tests/stream --doctest-modules numcompute_stream   # plus docstring examples
+python -m pytest tests/test_stream_*.py                                      # streaming tests only
+python -m pytest tests/test_stream_*.py --doctest-modules numcompute_stream  # plus docstring examples
+python -m pytest                                                             # everything
+```
 ```
 
 ## Benchmarks
