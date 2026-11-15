@@ -22,7 +22,7 @@ git checkout individual/shashank
 python3 -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"
-python -m pytest tests_stream      # 88 streaming tests
+python -m pytest tests/stream      # 88 streaming tests
 ```
 
 ## Quick start
@@ -95,7 +95,7 @@ and `predict` behave exactly as in the group package.
 
 ## Tests
 
-`tests_stream/` holds **88 tests** (the group's tests in `tests/` still pass):
+`tests/stream/` holds **88 tests** (the group's tests in `tests/` still pass):
 
 | File | Tests | Focus |
 | --- | --- | --- |
@@ -108,8 +108,8 @@ and `predict` behave exactly as in the group package.
 | `test_package.py` | 1 | package import |
 
 ```sh
-python -m pytest tests_stream
-python -m pytest tests_stream --doctest-modules numcompute_stream   # plus docstring examples
+python -m pytest tests/stream
+python -m pytest tests/stream --doctest-modules numcompute_stream   # plus docstring examples
 ```
 
 ## Benchmarks
@@ -157,7 +157,6 @@ acknowledged as the source.
 
 ## Acknowledgements
 
-Built on the NumCompute package by Shashank Rai, Rugved Wankhade and
-Rejith Jacob (Assignment 2.1).
+Built on the NumCompute package by Shashank Rai, Rugved Wankhade and Rejith Jacob (Assignment 2.1).
 
 AI Declaration: Claude was used to understand the concepts used in the Assignment and also to brainstorm and review parts of the code and documentation;

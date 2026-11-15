@@ -18,5 +18,5 @@ dev = ["pytest>=7.0", "jupyter"]
 packages = ["numcompute", "numcompute_stream"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests", "tests_stream"]
+testpaths = ["tests"]
 addopts = "-q"
